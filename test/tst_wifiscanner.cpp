@@ -12,6 +12,9 @@ private slots:
 
     // --- 特殊邊界測試 ---
     void testMalformedIePreventOverflow();
+#ifdef IS_DESKTOP_LINUX
+    void testFinalizeSecurityType();
+#endif
 };
 
 void TestWifiScanner::testParseBeaconIes_data()
@@ -52,11 +55,11 @@ void TestWifiScanner::testParseBeaconIes_data()
     // --------------------------------------------------------------------------
     // IE 0 (SSID): 4 個 \0 -> 00 04 00 00 00 00
     // IE 48 (RSN/WPA3-SAE): AKM 8 -> 30 14 01 00 00 0f ac 04 01 00 00 0f ac 04 01 00 00 0f ac 08 00 00
-    // IE 255 Ext 35 (HE Cap): Ext ID 35, PHY Cap Byte 0 bit 1 set -> ff 08 23 00 00 00 00 00 02
+    // IE 255 Ext 35 (HE Cap): Ext ID 35, 6 bytes MAC Cap + PHY Cap Byte 0 bit 1 set -> ff 08 23 00 00 00 00 00 00 02
     QByteArray case2;
     case2.append("\x00\x04\x00\x00\x00\x00", 6);
     case2.append("\x30\x14\x01\x00\x00\x0f\xac\x04\x01\x00\x00\x0f\xac\x04\x01\x00\x00\x0f\xac\x08\x00\x00", 22);
-    case2.append("\xff\x08\x23\x00\x00\x00\x00\x00\x02", 10);
+    case2.append("\xff\x08\x23\x00\x00\x00\x00\x00\x00\x02", 10);
 
     QTest::newRow("Hidden SSID WPA3 HE")
         << case2
@@ -77,9 +80,124 @@ void TestWifiScanner::testParseBeaconIes_data()
     QTest::newRow("WiFi 7 EHT 320MHz")
         << case3
         << "WiFi7_AP" << 8
-        << QStringList{"Open"} << QStringList{}
+        << QStringList{} << QStringList{}
         << false << false << false << true
         << false << true  << true;
+
+    // --------------------------------------------------------------------------
+    // Test Case 4: UTF-8 SSID + Extended Capabilities (ID 127, Bit 48 = 1)
+    // --------------------------------------------------------------------------
+    // IE 0 (SSID): "測試AP" -> UTF-8 bytes E6 B8 AC E8 A9 A6 41 50 (len 8)
+    // IE 127 (Extended Capabilities): len 7, byte 6 = 0x01 (UTF-8 SSID bit)
+    QByteArray utf8Ssid = QStringLiteral("測試AP").toUtf8();
+    QByteArray case4;
+    case4.append(char(0x00));
+    case4.append(char(utf8Ssid.size()));
+    case4.append(utf8Ssid);
+    case4.append("\x7f\x07\x00\x00\x00\x00\x00\x00\x01", 9);
+
+    QTest::newRow("UTF-8 SSID with ExtCap bit")
+        << case4
+        << QStringLiteral("測試AP") << utf8Ssid.size()
+        << QStringList{} << QStringList{}
+        << false << false << false << false
+        << false << false << false;
+
+    // --------------------------------------------------------------------------
+    // Test Case 5: UTF-8 SSID (無 ExtCap bit，fallback 仍正確解碼 UTF-8)
+    // --------------------------------------------------------------------------
+    QByteArray case5;
+    case5.append(char(0x00));
+    case5.append(char(utf8Ssid.size()));
+    case5.append(utf8Ssid);
+
+    QTest::newRow("UTF-8 SSID without ExtCap bit")
+        << case5
+        << QStringLiteral("測試AP") << utf8Ssid.size()
+        << QStringList{} << QStringList{}
+        << false << false << false << false
+        << false << false << false;
+
+    // --------------------------------------------------------------------------
+    // Test Case 6: 非法/截斷 UTF-8 SSID (fallback 至 Latin-1)
+    // --------------------------------------------------------------------------
+    QByteArray invalidUtf8("\x41\xE6\xB8", 3); // 'A' + 不完整的 3-byte UTF-8 序列
+    QByteArray case6;
+    case6.append(char(0x00));
+    case6.append(char(invalidUtf8.size()));
+    case6.append(invalidUtf8);
+
+    QTest::newRow("Truncated UTF-8 SSID fallback Latin1")
+        << case6
+        << QString::fromLatin1(invalidUtf8) << invalidUtf8.size()
+        << QStringList{} << QStringList{}
+        << false << false << false << false
+        << false << false << false;
+
+    // --------------------------------------------------------------------------
+    // Test Case 7: 合法編碼的 U+FFFD (EF BF BD) 不應誤判為非 UTF-8
+    // --------------------------------------------------------------------------
+    QByteArray validReplacement("\xEF\xBF\xBD", 3);
+    QByteArray case7;
+    case7.append(char(0x00));
+    case7.append(char(validReplacement.size()));
+    case7.append(validReplacement);
+    case7.append("\x7f\x07\x00\x00\x00\x00\x00\x00\x01", 9);
+
+    QTest::newRow("Valid U+FFFD UTF-8 SSID")
+        << case7
+        << QString(QChar::ReplacementCharacter) << validReplacement.size()
+        << QStringList{} << QStringList{}
+        << false << false << false << false
+        << false << false << false;
+
+    // --------------------------------------------------------------------------
+    // Test Case 8: RSN 含 FT-PSK (AKM 4) + WPA2-PSK (AKM 2) + CCMP-256 (Cipher 10)
+    // --------------------------------------------------------------------------
+    // IE 48 (RSN): len 24
+    //   version: 01 00
+    //   group:   00 0f ac 04
+    //   pairwise count: 01 00, list: 00 0f ac 0a (CCMP-256)
+    //   akm count: 02 00, list: 00 0f ac 02 (WPA2-PSK), 00 0f ac 04 (FT-PSK)
+    QByteArray case8;
+    case8.append("\x00\x04Mesh", 6);
+    case8.append("\x30\x18\x01\x00\x00\x0f\xac\x04\x01\x00\x00\x0f\xac\x0a\x02\x00\x00\x0f\xac\x02\x00\x0f\xac\x04", 26);
+
+    QTest::newRow("RSN FT-PSK CCMP-256")
+        << case8
+        << "Mesh" << 4
+        << QStringList{"WPA2-PSK", "FT-PSK"} << QStringList{"CCMP-256"}
+        << false << false << false << false
+        << false << false << false;
+
+    // --------------------------------------------------------------------------
+    // Test Case 9: RSN 含未知 AKM / Cipher suite (應顯示 Unknown(type) 而非空白)
+    // --------------------------------------------------------------------------
+    //   pairwise: 00 0f ac 63 (99), akm: 00 0f ac 63 (99)
+    QByteArray case9;
+    case9.append("\x00\x03Unk", 5);
+    case9.append("\x30\x14\x01\x00\x00\x0f\xac\x04\x01\x00\x00\x0f\xac\x63\x01\x00\x00\x0f\xac\x63\x00\x00", 22);
+
+    QTest::newRow("RSN Unknown AKM and Cipher")
+        << case9
+        << "Unk" << 3
+        << QStringList{"Unknown(99)"} << QStringList{"Unknown(99)"}
+        << false << false << false << false
+        << false << false << false;
+
+    // --------------------------------------------------------------------------
+    // Test Case 10: RSN AKM 24 (SAE-EXT-KEY) + GCMP (Cipher 8)
+    // --------------------------------------------------------------------------
+    QByteArray case10;
+    case10.append("\x00\x03" "Ext", 5);
+    case10.append("\x30\x14\x01\x00\x00\x0f\xac\x08\x01\x00\x00\x0f\xac\x08\x01\x00\x00\x0f\xac\x18\x00\x00", 22);
+
+    QTest::newRow("RSN SAE-EXT-KEY GCMP")
+        << case10
+        << "Ext" << 3
+        << QStringList{"SAE-EXT-KEY"} << QStringList{"GCMP"}
+        << false << false << false << false
+        << false << false << false;
 }
 
 void TestWifiScanner::testParseBeaconIes()
@@ -133,6 +251,27 @@ void TestWifiScanner::testMalformedIePreventOverflow()
     // 確保因為資料不完整，沒有填入無效 SSID
     QVERIFY(detail.ssid.isEmpty() || detail.ssid == "[hidden]");
 }
+
+#ifdef IS_DESKTOP_LINUX
+void TestWifiScanner::testFinalizeSecurityType()
+{
+    // Open network (無 RSN/WPA IE，Privacy bit = 0)
+    BeaconDetail openDetail;
+    QByteArray openIe("\x00\x04Open", 6);
+    parse_beacon_ies(reinterpret_cast<const unsigned char *>(openIe.constData()), openIe.size(), &openDetail);
+    finalize_security_type(0x0000, &openDetail);
+    QCOMPARE(openDetail.authList, QStringList{"Open"});
+    QCOMPARE(openDetail.encryptionList, QStringList{"None"});
+
+    // WEP network (無 RSN/WPA IE，Privacy bit = 1)
+    BeaconDetail wepDetail;
+    QByteArray wepIe("\x00\x03WEP", 5);
+    parse_beacon_ies(reinterpret_cast<const unsigned char *>(wepIe.constData()), wepIe.size(), &wepDetail);
+    finalize_security_type(0x0010, &wepDetail);
+    QCOMPARE(wepDetail.authList, QStringList{"WEP"});
+    QCOMPARE(wepDetail.encryptionList, QStringList{"WEP"});
+}
+#endif
 
 QTEST_MAIN(TestWifiScanner)
 #include "tst_wifiscanner.moc"
