@@ -21,6 +21,7 @@
 #define WLAN_EID_HT_CAP             45  // ID 45: HT Capabilities (802.11n / Wi-Fi 4)
 // Tag Number: HT Information (802.11n D1.10) (61)
 #define WLAN_EID_RSN                48  // ID 48: RSN (WPA2/WPA3)
+#define WLAN_EID_EXT_CAPABILITY     127 // ID 127: Extended Capabilities
 #define WLAN_EID_VHT_CAP            191 // ID 191: VHT Capabilities (802.11ac / Wi-Fi 5)
 // Tag Number: VHT Operation (192)
 #define WLAN_EID_VENDOR_SPECIFIC    221 // ID 221: Vendor Specific
@@ -37,6 +38,9 @@ static const unsigned char ATHEROS_ADV_CAPABILITY_OUI[] = { 0x00, 0x03, 0x7f, 0x
 
 void parse_rsn_or_wpa_ie(const unsigned char *data, int len, BeaconDetail *detail, bool is_wpa1);
 void parse_beacon_ies(const unsigned char *data, int data_len, BeaconDetail *detail);
+#ifdef IS_DESKTOP_LINUX
+void finalize_security_type(uint16_t capability_info, BeaconDetail *detail);
+#endif
 
 
 class WifiScanner : public QObject

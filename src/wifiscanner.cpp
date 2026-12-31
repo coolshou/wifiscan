@@ -189,13 +189,23 @@ void parse_rsn_or_wpa_ie(const unsigned char *data, int len, BeaconDetail *detai
         uint32_t oui = cipher & 0xFFFFFF00;
         uint8_t type = cipher & 0xFF;
 
+        QString cipherName;
         if (oui == 0x000FAC00 || oui == 0x0050F200) {
-            if (type == 2 && !detail->encryptionList.contains("TKIP"))
-                detail->encryptionList.append("TKIP");
-            else if (type == 4 && !detail->encryptionList.contains("CCMP (AES)"))
-                detail->encryptionList.append("CCMP (AES)");
-            else if ((type == 8 || type == 9) && !detail->encryptionList.contains("GCMP"))
-                detail->encryptionList.append("GCMP");
+            switch (type) {
+            case 1:  cipherName = "WEP40"; break;
+            case 2:  cipherName = "TKIP"; break;
+            case 4:  cipherName = "CCMP (AES)"; break;
+            case 5:  cipherName = "WEP104"; break;
+            case 8:
+            case 9:  cipherName = "GCMP"; break;
+            case 10: cipherName = "CCMP-256"; break;
+            default: cipherName = QString("Unknown(%1)").arg(type); break;
+            }
+        } else {
+            cipherName = QString("Unknown(%1)").arg(type);
+        }
+        if (!detail->encryptionList.contains(cipherName)) {
+            detail->encryptionList.append(cipherName);
         }
         offset += 4;
     }
@@ -214,26 +224,43 @@ void parse_rsn_or_wpa_ie(const unsigned char *data, int len, BeaconDetail *detai
             uint32_t oui = akm & 0xFFFFFF00;
             uint8_t type = akm & 0xFF;
 
+            QString authName;
             if (is_wpa1) {
                 // WPA1 專用 OUI (00:50:F2)
                 if (oui == 0x0050F200 || oui == 0x000FAC00) {
-                    if (type == 1 && !detail->authList.contains("WPA-Enterprise"))
-                        detail->authList.append("WPA-Enterprise");
-                    else if (type == 2 && !detail->authList.contains("WPA-PSK"))
-                        detail->authList.append("WPA-PSK");
+                    switch (type) {
+                    case 1:  authName = "WPA-Enterprise"; break;
+                    case 2:  authName = "WPA-PSK"; break;
+                    default: authName = QString("WPA-Unknown(%1)").arg(type); break;
+                    }
+                } else {
+                    authName = QString("WPA-Unknown(%1)").arg(type);
                 }
             } else {
                 // RSN (WPA2 / WPA3) (OUI 00:0F:AC)
-                if (type == 1 && !detail->authList.contains("WPA2-Enterprise"))
-                    detail->authList.append("WPA2-Enterprise");
-                else if (type == 2 && !detail->authList.contains("WPA2-PSK"))
-                    detail->authList.append("WPA2-PSK");
-                else if (type == 8 && !detail->authList.contains("WPA3-SAE"))
-                    detail->authList.append("WPA3-SAE");
-                else if (type == 18 && !detail->authList.contains("OWE"))
-                    detail->authList.append("OWE");
-                else if (type == 24 && !detail->authList.contains("WPA3-Enterprise"))
-                    detail->authList.append("WPA3-Enterprise");
+                if (oui == 0x000FAC00) {
+                    switch (type) {
+                    case 1:  authName = "WPA2-Enterprise"; break;
+                    case 2:  authName = "WPA2-PSK"; break;
+                    case 3:  authName = "FT-802.1X"; break;
+                    case 4:  authName = "FT-PSK"; break;
+                    case 5:  authName = "WPA2-Enterprise-SHA256"; break;
+                    case 6:  authName = "WPA2-PSK-SHA256"; break;
+                    case 8:  authName = "WPA3-SAE"; break;
+                    case 9:  authName = "FT-SAE"; break;
+                    case 11: authName = "WPA3-Enterprise-SuiteB"; break;
+                    case 12: authName = "WPA3-Enterprise-192"; break;
+                    case 13: authName = "FT-802.1X-SHA384"; break;
+                    case 18: authName = "OWE"; break;
+                    case 24: authName = "SAE-EXT-KEY"; break;
+                    default: authName = QString("Unknown(%1)").arg(type); break;
+                    }
+                } else {
+                    authName = QString("Unknown(%1)").arg(type);
+                }
+            }
+            if (!detail->authList.contains(authName)) {
+                detail->authList.append(authName);
             }
             offset += 4;
         }
@@ -249,6 +276,9 @@ void parse_beacon_ies(const unsigned char *data, int data_len, BeaconDetail *det
     detail->supportedRates.clear();
     detail->encryptionList.clear();
     detail->authList.clear();
+    QByteArray raw_ssid;
+    bool has_ssid_ie = false;
+    bool utf8_ssid_bit = false;
     int offset = 0;
     // bool has_privacy = false; // Set this if Capability Info bit 4 is set, or track via IEs
 
@@ -266,24 +296,9 @@ void parse_beacon_ies(const unsigned char *data, int data_len, BeaconDetail *det
 
         switch (id) {
         case WLAN_EID_SSID: {// ID 0
+            has_ssid_ie = true;
             detail->ssid_len = ie_len;
-            bool is_hidden = (ie_len == 0);
-
-            if (!is_hidden) {
-                // 檢查是否全為 NULL Byte (\0)
-                is_hidden = true;
-                for (int i = 0; i < ie_len; ++i) {
-                    if (ie_data[i] != 0x00) {
-                        is_hidden = false;
-                        break;
-                    }
-                }
-            }
-            if (is_hidden) {
-                detail->ssid = "[hidden]";
-            }else {
-                detail->ssid = QString::fromUtf8((const char *)ie_data, ie_len);
-            }
+            raw_ssid = QByteArray(reinterpret_cast<const char *>(ie_data), ie_len);
             break;
         }
         // case WLAN_EID_SUPP_RATES:    // ID 1: Supported Rates
@@ -319,6 +334,13 @@ void parse_beacon_ies(const unsigned char *data, int data_len, BeaconDetail *det
             parse_rsn_or_wpa_ie(ie_data, ie_len, detail, false);
             break;
         }
+        case WLAN_EID_EXT_CAPABILITY: { // ID 127: Extended Capabilities
+            // Bit 48 (Byte 6, Bit 0): UTF-8 SSID
+            if (ie_len >= 7 && (ie_data[6] & 0x01)) {
+                utf8_ssid_bit = true;
+            }
+            break;
+        }
         case WLAN_EID_VHT_CAP: { // ID 191: 11ac VHT Capabilities (Wi-Fi 5)
             detail->isVhtSupported = true;
             if (ie_len >= 4) {
@@ -334,7 +356,7 @@ void parse_beacon_ies(const unsigned char *data, int data_len, BeaconDetail *det
             if (ie_len >= 4 && memcmp(ie_data, WPA_OUI, 4) == 0) {
                 parse_rsn_or_wpa_ie(ie_data + 4, ie_len - 4, detail, true);
             }else {
-                printf("[%s]Vendor Specific IE Data (Len: %d): ", detail->ssid.toUtf8().constData(),ie_len);
+                printf("[%s]Vendor Specific IE Data (Len: %d): ", raw_ssid.constData(), ie_len);
                 for (int i = 0; i < ie_len; i++) {
                     printf("%02X ", ie_data[i]);
                 }
@@ -429,11 +451,29 @@ void parse_beacon_ies(const unsigned char *data, int data_len, BeaconDetail *det
         offset += 2 + ie_len;
     }
 
-    // Fallback security checks
-    if (detail->authList.isEmpty()) {
-        detail->authList.append("Open");
+    // 依 Extended Capabilities UTF-8 SSID bit 與內容合法性統一解碼 SSID
+    if (has_ssid_ie) {
+        bool is_hidden = raw_ssid.isEmpty();
+        if (!is_hidden) {
+            is_hidden = true;
+            for (unsigned char c : raw_ssid) {
+                if (c != 0x00) {
+                    is_hidden = false;
+                    break;
+                }
+            }
+        }
+
+        if (is_hidden) {
+            detail->ssid = "[hidden]";
+        } else if (utf8_ssid_bit && Utf8Utils::isValidUtf8(raw_ssid)) {
+            detail->ssid = QString::fromUtf8(raw_ssid);
+        } else {
+            detail->ssid = Utf8Utils::decode(raw_ssid);
+        }
     }
 
+    // 不在此處提前填入 "Open"，避免擋住 finalize_security_type() 的 WEP / Open-None 判斷
 }
 
 

@@ -63,9 +63,9 @@ int main(int argc, char *argv[])
     filterProxy->setSourceModel(model);
 
     // Connect the error signal to report issues
-    QObject::connect(scanner, &WifiScanner::error,
+    QObject::connect(scanner, &WifiScanner::error, &app,
                      [&app](const QString &message) {
-                         qWarning() << "\n!!! ERROR:" << message << "!!!";
+                         qDebug() << "\n!!! ERROR:" << message << "!!!";
                          // app.quit();
                      });
 

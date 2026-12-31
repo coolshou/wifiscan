@@ -539,10 +539,13 @@ ApplicationWindow {
                             anchors.fill: parent
                             spacing: 2
                             TextEdit {
-                                text: model.auth
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                text: Array.isArray(model.auth) ? model.auth.join(", ") : (model.auth ?? "")
                                 readOnly: true
                                 selectByMouse: true
-                                wrapMode: TextEdit.NoWrap
+                                wrapMode: TextEdit.Wrap
+                                verticalAlignment: TextEdit.AlignVCenter
                                 font.pointSize: 10
                             }
                         }
@@ -556,10 +559,13 @@ ApplicationWindow {
                             anchors.fill: parent
                             spacing: 2
                             TextEdit {
-                                text: model.encrypt
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                text: Array.isArray(model.encrypt) ? model.encrypt.join(", ") : (model.encrypt ?? "")
                                 readOnly: true
                                 selectByMouse: true
-                                wrapMode: TextEdit.NoWrap
+                                wrapMode: TextEdit.Wrap
+                                verticalAlignment: TextEdit.AlignVCenter
                                 font.pointSize: 10
                             }
                         }

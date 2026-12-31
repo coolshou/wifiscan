@@ -5,14 +5,17 @@
 #include <QDebug>
 
 bool Utf8Utils::isValidUtf8(const QByteArray &data) {
-    QStringDecoder decoder(QStringDecoder::Utf8);
+    QStringDecoder decoder(QStringDecoder::Utf8, QStringConverter::Flag::Stateless);
     QString result = decoder(data);
-    return !result.contains(QChar::ReplacementCharacter);
+    Q_UNUSED(result);
+    return !decoder.hasError();
 }
 
 QString Utf8Utils::decode(const QByteArray &data) {
-    if (isValidUtf8(data)) {
-        return QString::fromUtf8(data);
+    QStringDecoder decoder(QStringDecoder::Utf8, QStringConverter::Flag::Stateless);
+    QString result = decoder(data);
+    if (!decoder.hasError()) {
+        return result;
     } else {
         // return "<hidden>";
         qDebug() << "Not UTF8: "  << data.toHex(' ');
