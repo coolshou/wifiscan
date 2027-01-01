@@ -1,3 +1,9 @@
+wifiscanner (0.3-1) unstable; urgency=medium
+
+  * fix ssid in utf-8
+
+ -- coolshou <coolshou2060@gmail.com>  Thu, 31 Dec 2026 09:01:54 +0800
+
 wifiscanner (0.2-1) unstable; urgency=medium
 
   * Initial release.
